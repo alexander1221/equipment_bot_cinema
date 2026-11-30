@@ -75,6 +75,25 @@
     {% endif %}
 
     <h2>Действия</h2>
+    {% if specialists %}
+      <form method="post" action="/requests/{{ b.id }}/handover" class="inline">
+        {% if specialists|length == 1 %}
+          <input type="hidden" name="specialist" value="{{ specialists[0].id }}">
+        {% else %}
+          <label>Специалист, который выдаёт оборудование
+            <select name="specialist" required>
+              <option value="">Выберите специалиста</option>
+              {% for specialist in specialists %}
+              <option value="{{ specialist.id }}">{{ specialist.full_name }}</option>
+              {% endfor %}
+            </select>
+          </label>
+        {% endif %}
+        <button type="submit" class="sec">📄 Подготовить акт</button>
+      </form>
+    {% elif b.kind == 'student' and b.status in ('approved', 'scheduled') %}
+      <p class="muted">Для отправки акта нужен бот и подключённый к нему специалист.</p>
+    {% endif %}
     {% if b.status in ('approved', 'scheduled') %}
       <form method="post" action="/requests/{{ b.id }}/state" class="inline"><button name="act" value="issued">📦 Отметить: выдано</button></form>
     {% endif %}

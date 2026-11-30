@@ -7,17 +7,18 @@
 from __future__ import annotations
 
 import logging
+from datetime import date
 from html import escape
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError
-from aiogram.types import InlineKeyboardMarkup
+from aiogram.types import BufferedInputFile, InlineKeyboardMarkup
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import services, texts
+from . import handover, services, texts
 from .bot import keyboards as kb
 from .config import Settings
-from .models import Booking, Status
+from .models import Booking, BookingKind, Status
 
 log = logging.getLogger(__name__)
 
@@ -99,6 +100,28 @@ async def scheduled(bot: Bot, s: AsyncSession, b: Booking,
     await to_student(bot, b, texts.issue_message(b))
     await close_notices(bot, s, b.id, f"📨 Заявка №{b.id}: выдача назначена, студент уведомлён.\n\n"
                         + texts.issue_message(b), "specialist", except_message)
+
+
+async def send_handover_act(bot: Bot, b: Booking | None, specialist_chat_id: int, today: date) -> None:
+    if (b is None or b.kind != BookingKind.STUDENT or b.student is None
+            or b.status not in (Status.APPROVED, Status.SCHEDULED) or not b.items):
+        raise services.BookingError("Акт можно подготовить для согласованной заявки до выдачи.")
+
+    contents = handover.render_act(b.student.full_name, today, b.end_date,
+                                   ((item.equipment.name, item.quantity) for item in b.items))
+    recipients = {specialist_chat_id: "специалисту", b.student.tg_id: "студенту"}
+    failed = []
+    for chat_id, recipient in recipients.items():
+        try:
+            await bot.send_document(
+                chat_id, BufferedInputFile(contents, filename=f"Акт выдачи №{b.id}.docx"),
+                caption=f"Акт приёма-передачи по заявке №{b.id}. Распечатайте для подписи.",
+            )
+        except TelegramAPIError as e:
+            log.warning("handover act %s to %s failed: %s", b.id, chat_id, e)
+            failed.append(recipient)
+    if failed:
+        raise services.BookingError(f"Не удалось отправить акт {' и '.join(failed)}.")
 
 
 async def issued(bot: Bot, b: Booking) -> None:

@@ -149,6 +149,14 @@ async def issue_click(cb: CallbackQuery, callback_data: kb.IssueCb, state: FSMCo
             await cb.answer()
             return
         today = clock().date()
+        if act == "handover":
+            try:
+                await notify.send_handover_act(bot, b, cb.from_user.id, today)
+            except services.BookingError as e:
+                await cb.answer(str(e), show_alert=True)
+                return
+            await cb.answer("Акт отправлен вам и студенту.")
+            return
         if act in ("open", "back"):
             await _draft(cb.message, b)
         elif act == "date":
@@ -188,7 +196,7 @@ async def issue_click(cb: CallbackQuery, callback_data: kb.IssueCb, state: FSMCo
                 await cb.answer(str(e), show_alert=True)
                 return
             await cb.message.edit_text(f"📨 Отправлено студенту:\n\n{texts.issue_message(b)}",
-                                       reply_markup=kb.state_kb(bid, "issued", "📦 Отметить: выдано"))
+                                       reply_markup=kb.issue_ready_kb(bid))
             await notify.scheduled(bot, s, b, except_message=(cb.message.chat.id, cb.message.message_id))
         await cb.answer()
 
@@ -306,7 +314,7 @@ async def today_cmd(message: Message, sm: async_sessionmaker, settings: Settings
         else:
             await message.answer(f"📤 Выдача №{b.id} ({when}, {escape(b.issue_place)})\n"
                                  f"{texts.student_line(b)}\n{texts.items_lines(b)}",
-                                 reply_markup=kb.state_kb(b.id, "issued", "📦 Отметить: выдано"))
+                                 reply_markup=kb.issue_ready_kb(b.id))
     for b in returns:
         late = " — <b>просрочено</b>" if b.end_date < today else ""
         await message.answer(f"📥 Возврат №{b.id} до {texts.d_short(b.end_date)}{late}\n"

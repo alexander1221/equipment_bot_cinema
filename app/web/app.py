@@ -199,7 +199,11 @@ def create_app(sm: async_sessionmaker, settings: Settings, clock: Callable[[], d
             if b is None:
                 return HTMLResponse("Заявка не найдена", status_code=404)
             eqs = await services.equipment_list(s)
+            specialists = []
+            if bot and b.kind == BookingKind.STUDENT and b.status in (Status.APPROVED, Status.SCHEDULED):
+                specialists = await services.connected_specialists(s)
         return render(request, "request.html", b=b, places=settings.issue_place_list, eqs=eqs,
+                      specialists=specialists,
                       qty={it.equipment_id: it.quantity for it in b.items},
                       preview=texts.plain(texts.issue_message(b)) if b.issue_date or b.issue_custom_text else "")
 
@@ -278,6 +282,28 @@ def create_app(sm: async_sessionmaker, settings: Settings, clock: Callable[[], d
                     flash(request, "Черновик сохранён")
             except services.BookingError as e:
                 flash(request, str(e), "err")
+        return back(f"/requests/{bid}")
+
+    @app.post("/requests/{bid}/handover")
+    async def request_handover(request: Request, bid: int) -> Response:
+        role_of(request)
+        if bot is None:
+            flash(request, "Для отправки акта подключите Telegram-бота.", "err")
+            return back(f"/requests/{bid}")
+        form = await request.form()
+        async with sm() as s:
+            recipients = {str(staff.id): staff.tg_id for staff in await services.connected_specialists(s)}
+            chat_id = recipients.get(form.get("specialist"))
+            if chat_id is None:
+                flash(request, "Выберите специалиста, подключённого к Telegram-боту.", "err")
+                return back(f"/requests/{bid}")
+            b = await services.get_booking(s, bid)
+            try:
+                await notify.send_handover_act(bot, b, chat_id, clock().date())
+            except services.BookingError as e:
+                flash(request, str(e), "err")
+            else:
+                flash(request, "Акт отправлен специалисту и студенту в Telegram.")
         return back(f"/requests/{bid}")
 
     @app.post("/requests/{bid}/state")
