@@ -227,6 +227,17 @@ def open_issue_kb(booking_id: int) -> InlineKeyboardMarkup:
     ]])
 
 
+def _handover_button(booking_id: int) -> InlineKeyboardButton:
+    return InlineKeyboardButton(text="📄 Подготовить акт",
+                                callback_data=IssueCb(booking=booking_id, act="handover").pack())
+
+
+def issue_ready_kb(booking_id: int) -> InlineKeyboardMarkup:
+    markup = state_kb(booking_id, "issued", "📦 Отметить: выдано")
+    markup.inline_keyboard.insert(0, [_handover_button(booking_id)])
+    return markup
+
+
 def issue_draft_kb(booking_id: int) -> InlineKeyboardMarkup:
     cb = lambda act: IssueCb(booking=booking_id, act=act).pack()  # noqa: E731
     return InlineKeyboardMarkup(inline_keyboard=[
@@ -235,6 +246,7 @@ def issue_draft_kb(booking_id: int) -> InlineKeyboardMarkup:
          InlineKeyboardButton(text="📍 Место", callback_data=cb("place"))],
         [InlineKeyboardButton(text="✏️ Свой текст", callback_data=cb("custom"))],
         [InlineKeyboardButton(text="📨 Отправить студенту", callback_data=cb("send"))],
+        [_handover_button(booking_id)],
     ])
 
 

@@ -65,6 +65,13 @@ async def teachers(s: AsyncSession) -> list[Staff]:
     return list(await s.scalars(q))
 
 
+async def connected_specialists(s: AsyncSession) -> list[Staff]:
+    q = select(Staff).where(
+        Staff.role == Role.SPECIALIST, Staff.active.is_(True), Staff.tg_id.is_not(None),
+    ).order_by(Staff.full_name, Staff.id)
+    return list(await s.scalars(q))
+
+
 async def specialist_chat_ids(s: AsyncSession, settings: Settings) -> list[int]:
     q = select(Staff.tg_id).where(
         Staff.role.in_([Role.SPECIALIST, Role.ADMIN]),

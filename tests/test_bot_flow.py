@@ -4,8 +4,11 @@
 """
 
 from datetime import date
+from io import BytesIO
+from xml.dom import minidom
+from zipfile import ZipFile
 
-from aiogram.methods import EditMessageText, SendMessage
+from aiogram.methods import EditMessageText, SendDocument, SendMessage
 from sqlalchemy import select
 
 from app import access, services
@@ -120,7 +123,32 @@ async def test_full_flow(h):
     # п. 3.3.3: студенту — где и когда забрать
     assert "25 октября" in final and "14:30" in final and "ауд. 106.1" in final
 
-    calls = await h.click(SPEC, button(calls, "выдано"))
+    assert not any(isinstance(c, SendDocument) for c in calls)
+    handover_button = button(calls, "Подготовить акт")
+    issued_button = button(calls, "выдано")
+    assert not any(isinstance(c, SendDocument) for c in await h.click(STUDENT, handover_button))
+
+    h.clock.now = h.clock.now.replace(day=25)
+    calls = await h.click(SPEC, handover_button)
+    documents = {c.chat_id: c.document for c in calls if isinstance(c, SendDocument)}
+    assert documents.keys() == {SPEC, STUDENT}
+    assert documents[SPEC].data == documents[STUDENT].data
+    with ZipFile(BytesIO(documents[SPEC].data)) as archive:
+        with minidom.parseString(archive.read("word/document.xml")) as doc:
+            text = " ".join(n.firstChild.data for n in doc.getElementsByTagName("w:t") if n.firstChild)
+            assert "Сидоров Пётр" in text and "25.10.2026" in text and "27.10.2026" in text
+            assert "(подпись)" in text and "паспорт" not in text and "тел:" not in text and "КП-21" not in text
+            rows = [
+                [n.firstChild.data for n in row.getElementsByTagName("w:t")]
+                for row in doc.getElementsByTagName("w:tr")
+            ]
+            assert {tuple(row[1:]) for row in rows[1:]} == {
+                ("Sony a6400 Kit 16-50mm II", "2"), ("Микрофон-пушка Rode NTG-3B конденсаторный", "1"),
+            }
+    async with h.sm() as s:
+        assert (await services.get_booking(s, 1)).status == Status.SCHEDULED
+
+    calls = await h.click(SPEC, issued_button)
     assert "выдано" in h.sent_to(STUDENT, calls)[-1].text
     calls = await h.click(SPEC, button(calls, "возвращено"))
     assert "Возврат" in h.sent_to(STUDENT, calls)[-1].text

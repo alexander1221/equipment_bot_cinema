@@ -5,12 +5,13 @@ from html.parser import HTMLParser
 
 import pytest
 from aiogram import Bot
-from aiogram.methods import SendMessage
+from aiogram.methods import SendDocument, SendMessage
+from sqlalchemy import select
 from fastapi.testclient import TestClient
 
 from app import services
 from app.db import make_sessionmaker
-from app.models import Status
+from app.models import Role, Staff, Status
 from app.web.app import create_app
 
 from .conftest import TOKEN, FakeSession
@@ -89,6 +90,8 @@ async def test_panel_approve_and_schedule_notifies_student(web, clock, settings)
     login(client)
     eq = await ids(sm)
     async with sm() as s:
+        specialist = await s.scalar(select(Staff).where(Staff.role == Role.SPECIALIST))
+        await services.bind_staff(s, specialist.invite_token, 200)
         st = await services.save_student(s, 777, "Сидоров Пётр", 2, "sid", clock(), auto_verify=True)
         t = (await services.teachers(s))[0]
         b = await services.create_student_booking(s, settings, st, t.id, date(2026, 10, 26),
@@ -101,6 +104,13 @@ async def test_panel_approve_and_schedule_notifies_student(web, clock, settings)
     assert "Сообщение отправлено студенту" in r.text
     to_student = [c.text for c in session.calls if isinstance(c, SendMessage) and c.chat_id == 777]
     assert any("15:30" in m and "26 октября" in m and "ауд. 106.1" in m for m in to_student)
+    assert "Подготовить акт" in r.text
+    r = client.post(f"/requests/{b.id}/handover", data={"specialist": "777"})
+    assert "Выберите специалиста" in r.text
+    assert not any(isinstance(c, SendDocument) for c in session.calls)
+    r = client.post(f"/requests/{b.id}/handover", data={"specialist": str(specialist.id)})
+    assert "Акт отправлен специалисту и студенту" in r.text
+    assert [c.chat_id for c in session.calls if isinstance(c, SendDocument)] == [200, 777]
     r = client.post(f"/requests/{b.id}/state", data={"act": "issued"})
     assert "Отмечено: выдано" in r.text
     r = client.get("/requests?f=active")
